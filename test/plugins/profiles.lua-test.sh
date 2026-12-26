@@ -19,6 +19,10 @@ lookup() {	# regex; like grep, but prints first match on success, everything whe
   awk -v "PATT=$*" '$0 ~ PATT {found=1;lines=$0;exit} lines {lines=lines""RS""$0;next} {lines=$0} END {printf(lines);exit(1-found)}'
 }
 
+fid() {	# name; object id suffix for file from media folder, see filesystem_get_key
+  printf '_%s' "$(printf '%s' "$1" | md5sum | cut -c 1-16)"
+}
+
 http() {	# /url_path?query [curl args]
   URL="$1" && shift
   curl --silent -4 --retry 5 --retry-connrefused --retry-delay 1 "$@" "http://localhost:4044/${URL#/}"
@@ -45,8 +49,18 @@ it_changes_profile_per_user_agent() {
 
   xupnpd &
   
-  http stream/0_1_1.avi --head --user-agent 'profile1' | lookup "Content-Type: video/avi"
-  http stream/0_1_1.avi --head --user-agent 'profile2' | lookup "Content-Type: text/html"
+  http stream/0_1$(fid 0_1_1.avi).avi --head --user-agent 'profile1' | lookup "Content-Type: video/avi"
+  http stream/0_1$(fid 0_1_1.avi).avi --head --user-agent 'profile2' | lookup "Content-Type: text/html"
+}
+
+it_advertises_seek_without_user_agent() {
+  touch localmedia/0_1_1.mp4 localmedia/0_1_1.mkv localmedia/0_1_1.jpg
+
+  xupnpd &
+
+  http stream/0_1$(fid 0_1_1.mp4).mp4 --head --user-agent '' | lookup "ContentFeatures.DLNA.ORG: .*DLNA.ORG_OP=01"
+  http stream/0_1$(fid 0_1_1.mkv).mkv --head --user-agent '' | lookup "ContentFeatures.DLNA.ORG: .*DLNA.ORG_OP=01"
+  http stream/0_1$(fid 0_1_1.jpg).jpg --head --user-agent '' | lookup "ContentFeatures.DLNA.ORG: [*].?$"
 }
 
 it_uses_configurable_path() {
@@ -57,7 +71,7 @@ it_uses_configurable_path() {
   
   xupnpd &
   
-  http stream/0_1_1.avi --head --user-agent 'profile1' | lookup "Content-Type: text/html"
+  http stream/0_1$(fid 0_1_1.avi).avi --head --user-agent 'profile1' | lookup "Content-Type: text/html"
 }
 
 it_uses_ui_entered_path() {
@@ -68,7 +82,7 @@ it_uses_ui_entered_path() {
   
   xupnpd &
   
-  http stream/0_1_1.avi --head --user-agent 'profile1' | lookup "Content-Type: video/avi"
+  http stream/0_1$(fid 0_1_1.avi).avi --head --user-agent 'profile1' | lookup "Content-Type: video/avi"
 
   cat <<BODY | tr '\n' '&' | http ui/apply --data-binary '@-'
 vk_private_workaround=true
@@ -103,5 +117,5 @@ playlists_update_interval=0
 drive=
 BODY
 
-  http stream/0_1_1.avi --head --user-agent 'profile2' | lookup "Content-Type: text/html"
+  http stream/0_1$(fid 0_1_1.avi).avi --head --user-agent 'profile2' | lookup "Content-Type: text/html"
 }

@@ -87,9 +87,11 @@ function recent_rename_with(index, width, path)
 end
 
 function recent_manage_symlinks(pls, recent) -- recent is NOT /-terminated
-  recent_shell('exec mkdir -p "$1"', recent) -- searching for broken links since busybox' find has no -lname switch
-  recent_shell('F="$(readlink -f "$1")" && mv $4 "$F" "$F.moved" && find -L "$2" -maxdepth 1 -type l -exec rm $4 -f {} "+" ; ' ..
-    'mv $4 "$F.moved" "$F" ; ln $4 -fs "$F" "$2/0-$3"', pls.path, recent, recent_unique_name(pls), cfg.debug>0 and "-v" or "") -- keep single existing link to pls.path
+  recent_shell('exec mkdir -p "$1"', recent)
+  -- folders are read on every request, so neither the file nor its link may disappear even for a moment: new link goes first, then old ones are removed
+  recent_shell('F="$(readlink -f "$1")" && N="$2/0-$3" && ln $4 -fs "$F" "$N" && for L in "$2"/*; do ' ..
+    'if [ -L "$L" ] && [ "$L" != "$N" ] && { [ ! -e "$L" ] || [ "$(readlink -f "$L")" = "$F" ]; }; then rm $4 -f "$L"; fi; done',
+    pls.path, recent, recent_unique_name(pls), cfg.debug>0 and "-v" or "") -- keep single existing link to pls.path, drop broken ones
   local remaining = recent_count()
   for name in recent_popen('find "$1" -type l -print0 | LC_ALL=C sort -z', recent) do
     recent_keep_only_remaining(remaining, name)
@@ -177,17 +179,7 @@ function recent_http_handler(what, from, port, msg)
         sendevent = function() core.sendevent("update_playlist", dir, table.unpack(recent)) end
         recent[1] = dir
       end
-      recent_manage_symlinks(pls, recent[1])
-      if pls.path:sub(1, #dir) == dir then
-        dir = util.dir(recent[1])
-        table.sort(dir, function(a,b) return string.lower(a) < string.lower(b) end)
-        for i, f in ipairs(dir) do
-          pls.parent.elements[i].path = recent[1] .. "/" .. f
-        end
-        local req = msg.reqline[2]:gsub("_%d([.]%w+)$", "_1%1", 1)
-        if cfg.debug>0 then print("Replacing " .. msg.reqline[2] .. " with " .. req) end
-        msg.reqline[2] = req
-      end
+      recent_manage_symlinks(pls, recent[1]) -- object id doesn't depend on link number, see filesystem_get_key
       sendevent() -- symlink changes are reason why this is invoked unconditionally
     end
   end

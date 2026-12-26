@@ -532,7 +532,9 @@ function http_handler(what,from,port,msg)
         local pls=nil
         object = string.format("%s_", object)
         while object:len() > 0 and (not pls or not pls.path) do
-            object = object:gsub("_[^_]*$", "")
+            local parent = object:gsub("_[^_]*$", "")
+            if parent == object then break end      -- root is reached, the file doesn't exist any more
+            object = parent
             pls=find_playlist_object(object)
         end
 
@@ -582,6 +584,12 @@ function http_handler(what,from,port,msg)
         end
 
         local mtype,extras=playlist_item_type(pls)
+
+        -- Samsung TV requests a file without User-Agent, so its profile is not applied here. Without explicit
+        -- DLNA.ORG_OP=01 it doesn't try to seek and hangs on *.mp4 with index at the end of the file
+        if extras=='*' and cfg.dlna_extras~=false and flen and mtype[1]~=upnp_type.image then
+            extras='*;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000'
+        end
 
         local status_code=200
 

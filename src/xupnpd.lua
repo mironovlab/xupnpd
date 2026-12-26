@@ -83,6 +83,7 @@ cfg.playlists_update_interval=0
 --cfg.extern_url='http://youhost.com'
 
 -- playlist (m3u file path or path with alias
+-- *.m3u files are loaded at startup and on reload, media folders are read from disk on every access
 playlist=
 {
 --    { './playlists/mozhay.m3u', 'Mozhay.tv' },

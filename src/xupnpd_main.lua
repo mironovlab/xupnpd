@@ -217,13 +217,14 @@ end
 
 -- ContentDirectory event deliver (child process)
 function subscr_notify_iterate_tree(pls,tt)
-    if pls.elements then
+    if playlist_is_container(pls) then
         table.insert(tt,pls.objid..','..update_id)
 
-        for i,j in ipairs(pls.elements) do
+        -- media folders are not scanned here, only playlists are reloaded
+        for i,j in ipairs(pls.elements or {}) do
             subscr_notify_iterate_tree(j,tt)
         end
-    end    
+    end
 end
 
 function subscr_notify_async(t)
@@ -242,7 +243,7 @@ function subscr_notify_async(t)
 end
 
 
--- reload all playlists
+-- reload all playlists (files from media folders are not cached, see filesystem_scan)
 function reload_playlist()
     reload_playlists()
     update_id=update_id+1
@@ -316,7 +317,7 @@ events['remove_feed']=function(id) table.remove(feeds,tonumber(id)) end
 events['add_feed']=function(plugin,feed,name) table.insert(feeds,{[1]=plugin,[2]=feed,[3]=name}) end
 events['plugin']=function(name,status) if status=='on' then plugins[name].disabled=false else plugins[name].disabled=true end end
 events['profile']=function(name,status) if status=='on' then profiles[name].disabled=false else profiles[name].disabled=true end end
-events['bookmark']=function(objid,pos) local pls=find_playlist_object(objid) if pls then pls.bookmark=pos end end
+events['bookmark']=function(objid,pos) local pls=find_playlist_object(objid) if pls then playlist_set_bookmark(pls,pos) end end
 
 events['update_playlists']=
 function(what,sec)

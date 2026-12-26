@@ -19,7 +19,7 @@ function ui_downloads()
     http.send('<h3>Downloads</h3>')
     http.send('<br/><table class="table">')
     if playlist_data.elements[1] then
-        for i,j in ipairs(playlist_data.elements[1].elements) do
+        for i,j in ipairs(playlist_get_elements(playlist_data.elements[1]) or {}) do
             http.send(string.format('<tr><td><a href="/ui/%s.m3u">%s</a></td></tr>',j.objid,j.name))
         end
     end
@@ -52,7 +52,7 @@ function ui_download(name)
     )
 
     http.send('#EXTM3U\n')
-    for i,j in ipairs(pls.elements) do
+    for i,j in ipairs(playlist_get_elements(pls) or {}) do
         http.send('#EXTINF:0,'..j.name..'\n'..ui_playlist_get_url(j)..'\n')
     end
 end
@@ -517,14 +517,14 @@ function ui_api_call(args)
             http.send('ERR\r\n')
         end
     elseif args.action=='playlists' then
-        for i,j in ipairs(playlist_data.elements[1].elements) do
-            http.send(string.format('%s;%s\r\n',i,j.name))
+        for i,j in ipairs(playlist_get_elements(playlist_data.elements[1]) or {}) do
+            http.send(string.format('%s;%s\r\n',playlist_get_element_id(playlist_data.elements[1],i,j),j.name))
         end
     elseif args.action=='playlist' then
-        local pls=playlist_data.elements[1].elements[tonumber(args.id)]
+        local pls=playlist_get_element(playlist_data.elements[1],args.id)
         if pls then
-            for i,j in ipairs(pls.elements) do
-                http.send(string.format('%s;%s;%s;%s\r\n',i,j.logo or '',j.name,playlist_get_url(j)))
+            for i,j in ipairs(playlist_get_elements(pls) or {}) do
+                http.send(string.format('%s;%s;%s;%s\r\n',playlist_get_element_id(pls,i,j),j.logo or '',j.name,playlist_get_url(j)))
             end
         end
     else

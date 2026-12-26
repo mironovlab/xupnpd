@@ -46,13 +46,13 @@ function webapp_handler(args,data,ip,url)
 
         if not args.c then
             for i,j in ipairs(playlist_data.elements) do
-                if j.filesystem then
+                if playlist_is_filesystem(j) then
                     http.send(string.format('<li><a href="/app/list?c=%s">%s</a></li>\r\n',i,j.name))
                 end
             end
 
             if webapp_show_playlists then
-                for i,j in ipairs(playlist_data.elements[1].elements) do
+                for i,j in ipairs(playlist_data.elements[1] and playlist_get_elements(playlist_data.elements[1]) or {}) do
                     if j.plugin and j.type=='mp4' then
                         http.send(string.format('<li><a href="/app/list?c=1&sc=%s">%s</a></li>\r\n',i,j.name))
                     end
@@ -64,9 +64,9 @@ function webapp_handler(args,data,ip,url)
 
             if c==1 then
                 if args.sc and playlist_data.elements[c] then
-                    local pls=playlist_data.elements[c].elements[tonumber(args.sc)]
+                    local pls=playlist_get_element(playlist_data.elements[c],args.sc)
 
-                    for i,j in ipairs(pls.elements) do
+                    for i,j in ipairs(pls and pls.elements or {}) do
                         if j.type=='mp4' then
                             http.send(string.format('<li><a href="/app/play?c=1&sc=%s&id=%s">%s</a></li>\r\n',args.sc,i,j.name))
                         end
@@ -74,10 +74,10 @@ function webapp_handler(args,data,ip,url)
 
                 end
             else
-                if playlist_data.elements[c] and playlist_data.elements[c].filesystem then
-                    for i,j in ipairs(playlist_data.elements[c].elements) do
+                if playlist_data.elements[c] and playlist_is_filesystem(playlist_data.elements[c]) then
+                    for i,j in ipairs(playlist_get_elements(playlist_data.elements[c])) do
                         if j.type=='mp4' then
-                            http.send(string.format('<li><a href="/app/play?c=%s&id=%s">%s</a></li>\r\n',c,i,j.name))
+                            http.send(string.format('<li><a href="/app/play?c=%s&id=%s">%s</a></li>\r\n',c,j.key,j.name))
                         end
                     end
                 end
@@ -92,9 +92,9 @@ function webapp_handler(args,data,ip,url)
 
         if c==1 then
             if args.sc and playlist_data.elements[c] then
-                local pls=playlist_data.elements[c].elements[tonumber(args.sc)]
+                local pls=playlist_get_element(playlist_data.elements[c],args.sc)
 
-                if pls and pls.elements[id] then
+                if pls and pls.elements and pls.elements[id] then
                     pls=pls.elements[id]
 
                     if pls and pls.type=='mp4' and pls.plugin then
@@ -104,8 +104,8 @@ function webapp_handler(args,data,ip,url)
                 end
             end
         else
-            if playlist_data.elements[c] and playlist_data.elements[c].filesystem then
-                local pls=playlist_data.elements[c].elements[id]
+            if playlist_data.elements[c] and playlist_is_filesystem(playlist_data.elements[c]) then
+                local pls=playlist_get_element(playlist_data.elements[c],args.id)
 
                 if pls and pls.type=='mp4' then
                     local u=string.format('/stream/%s.%s',pls.objid,pls.type)

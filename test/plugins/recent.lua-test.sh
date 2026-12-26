@@ -35,6 +35,16 @@ http() {	# /url_path?query [curl args]
   curl --silent -4 --retry 5 --retry-connrefused --retry-delay 1 "$@" --include "http://localhost:4044/${URL#/}"
 }
 
+fid() {	# name...; object id suffix for (nested) file or folder, see filesystem_get_key
+  for NAME in "$@"; do
+    printf '_%s' "$(printf '%s' "$NAME" | md5sum | cut -c 1-16)"
+  done
+}
+
+recent_fid() {	# file; the same for its link in Recent
+  fid "$(readlink -f "$1")"
+}
+
 browse() {	# objid
   cat <<XML | http soap/cds --data-binary '@-' --header 'Content-Type: text/xml; charset="utf-8"' --header "SOAPAction: urn:schemas-upnp-org:service:ContentDirectory:1#Browse"
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
@@ -83,10 +93,10 @@ it_forces_sort_files() {
   
   browse 0 | in_DIDL_lite | lookup '<container id="0_1" childCount="4" parentID="0" restricted="true"><dc:title>Local Media Files</dc:title><upnp:class>object.container</upnp:class></container>'
   browse 0_1 | in_DIDL_lite | in_tag item | \
-    lookup -FA 3 '<dc:title>first</dc:title><upnp:class>object.item.videoItem</upnp:class><res size="0" protocolInfo="http-get:*:video/mp4:*">http://127.0.0.1:4044/stream/0_1_1.mp4</res>' | \
-    lookup -FA 2 '<dc:title>second</dc:title><upnp:class>object.item.videoItem</upnp:class><res size="0" protocolInfo="http-get:*:video/avi:DLNA.ORG_PN=PV_DIVX_DX50;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000">http://127.0.0.1:4044/stream/0_1_2.avi</res>' | \
-    lookup -FA 1 '<dc:title>second_last</dc:title><upnp:class>object.item.videoItem</upnp:class><res size="0" protocolInfo="http-get:*:video/x-matroska:*">http://127.0.0.1:4044/stream/0_1_3.mkv</res>' | \
-    lookup -FA 0 '<dc:title>terminal</dc:title><upnp:class>object.item.videoItem</upnp:class><res size="0" protocolInfo="http-get:*:video/avi:DLNA.ORG_PN=PV_DIVX_DX50;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000">http://127.0.0.1:4044/stream/0_1_4.avi</res>'
+    lookup -FA 3 '<dc:title>first</dc:title><upnp:class>object.item.videoItem</upnp:class><res size="0" protocolInfo="http-get:*:video/mp4:*">http://127.0.0.1:4044/stream/0_1'$(fid first.mp4)'.mp4</res>' | \
+    lookup -FA 2 '<dc:title>second</dc:title><upnp:class>object.item.videoItem</upnp:class><res size="0" protocolInfo="http-get:*:video/avi:DLNA.ORG_PN=PV_DIVX_DX50;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000">http://127.0.0.1:4044/stream/0_1'$(fid second.avi)'.avi</res>' | \
+    lookup -FA 1 '<dc:title>second_last</dc:title><upnp:class>object.item.videoItem</upnp:class><res size="0" protocolInfo="http-get:*:video/x-matroska:*">http://127.0.0.1:4044/stream/0_1'$(fid second_last.mkv)'.mkv</res>' | \
+    lookup -FA 0 '<dc:title>terminal</dc:title><upnp:class>object.item.videoItem</upnp:class><res size="0" protocolInfo="http-get:*:video/avi:DLNA.ORG_PN=PV_DIVX_DX50;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000">http://127.0.0.1:4044/stream/0_1'$(fid terminal.avi)'.avi</res>'
 }
 
 it_symlinks_media_most_recent_first() {
@@ -94,10 +104,10 @@ it_symlinks_media_most_recent_first() {
 
   xupnpd &
   
-  http stream/0_1_1.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_1.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ -L recent/127.0.0.1/01-0_1_1.avi ] && ls -l recent/127.0.0.1/01-0_1_1.avi | lookup '^.*localmedia/0_1_1[.]avi$'
 
-  http stream/0_1_2.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_2.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ -L recent/127.0.0.1/01-0_1_2.avi ] && ls -l recent/127.0.0.1/01-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
   [ -L recent/127.0.0.1/02-0_1_1.avi ] && ls -l recent/127.0.0.1/02-0_1_1.avi | lookup '^.*localmedia/0_1_1[.]avi$'
 }
@@ -108,7 +118,7 @@ it_preserves_5_symlinks_by_default() {
   xupnpd &
   
   for i in $(seq 1 6); do
-    http stream/0_1_$i.avi | lookup 'HTTP/1.1 200 OK'
+    http stream/0_1$(fid 0_1_$i.avi).avi | lookup 'HTTP/1.1 200 OK'
   done
   [ ! -e recent/127.0.0.1/0[0-9]-0_1_1.avi ] && [ ! -L recent/127.0.0.1/0[0-9]-0_1_1.avi ]
   for i in $(seq 2 6); do
@@ -119,7 +129,7 @@ it_preserves_5_symlinks_by_default() {
 it_updates_item_position_when_played_again() {
   it_preserves_5_symlinks_by_default
 
-  http stream/0_2_4.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_2$(recent_fid localmedia/0_1_3.avi).avi | lookup 'HTTP/1.1 200 OK'
 
   [ ! -e recent/127.0.0.1/0[0-9]-0_1_1.avi ] && [ ! -L recent/127.0.0.1/0[0-9]-0_1_1.avi ]
   [ -L recent/127.0.0.1/05-0_1_2.avi ] && ls -l recent/127.0.0.1/05-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
@@ -137,9 +147,9 @@ it_uses_configurable_count() {
 
   xupnpd &
   
-  http stream/0_1_1.avi | lookup 'HTTP/1.1 200 OK'
-  http stream/0_1_2.avi | lookup 'HTTP/1.1 200 OK'
-  http stream/0_1_3.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_1.avi).avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_2.avi).avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_3.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ ! -e recent/127.0.0.1/0[0-9]-0_1_1.avi ] && [ ! -L recent/127.0.0.1/0[0-9]-0_1_1.avi ]
   [ -L recent/127.0.0.1/02-0_1_2.avi ] && ls -l recent/127.0.0.1/02-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
   [ -L recent/127.0.0.1/01-0_1_3.avi ] && ls -l recent/127.0.0.1/01-0_1_3.avi | lookup '^.*localmedia/0_1_3[.]avi$'
@@ -162,7 +172,7 @@ it_retains_unique_path_components() {
   for m in $MO; do
     for s in $SO; do
       for e in $EO; do
-        http stream/0_1_${m}_${s}_$e.avi | lookup 'HTTP/1.1 200 OK'
+        http stream/0_1$(fid media$m S0$s 0_1_media${m}_S0${s}_$e.avi).avi | lookup 'HTTP/1.1 200 OK'
       done
     done
   done
@@ -187,7 +197,7 @@ it_uses_configurable_path_with_optional_terminal_slash() {
   
   xupnpd &
   
-  http stream/0_1_2.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_2.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ -L custom_recent_dir/127.0.0.1/02-0_1_1.avi ] && ls -l custom_recent_dir/127.0.0.1/02-0_1_1.avi | lookup '^.*localmedia/0_1_1[.]avi$'
   [ -L custom_recent_dir/127.0.0.1/01-0_1_2.avi ] && ls -l custom_recent_dir/127.0.0.1/01-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
 }
@@ -236,14 +246,14 @@ it_uses_ui_entered_path() {
   
   xupnpd &
   
-  http stream/0_1_1.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_1.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ -L recent/127.0.0.1/02-0_1_2.avi ] && ls -l recent/127.0.0.1/02-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
   [ -L recent/127.0.0.1/01-0_1_1.avi ] && ls -l recent/127.0.0.1/01-0_1_1.avi | lookup '^.*localmedia/0_1_1[.]avi$'
   [ -z "$(ls -A custom_recent_dir)" ]
 
   ( config_payload ; echo 'recent_path=.%2Fcustom_recent_dir%2F/' ) | tr '\n' '&' | http ui/apply --data-binary '@-'
 
-  http stream/0_1_3.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_3.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ -L custom_recent_dir/127.0.0.1/03-0_1_2.avi ] && ls -l custom_recent_dir/127.0.0.1/03-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
   [ -L custom_recent_dir/127.0.0.1/02-0_1_1.avi ] && ls -l custom_recent_dir/127.0.0.1/02-0_1_1.avi | lookup '^.*localmedia/0_1_1[.]avi$'
   [ -L custom_recent_dir/127.0.0.1/01-0_1_3.avi ] && ls -l custom_recent_dir/127.0.0.1/01-0_1_3.avi | lookup '^.*localmedia/0_1_3[.]avi$'
@@ -257,21 +267,21 @@ it_uses_ui_entered_count() {
   
   xupnpd &
   
-  http stream/0_1_1.avi | lookup 'HTTP/1.1 200 OK'
-  http stream/0_1_2.avi | lookup 'HTTP/1.1 200 OK'
-  http stream/0_1_3.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_1.avi).avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_2.avi).avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_3.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ ! -e recent/127.0.0.1/0[0-9]-0_1_1.avi ] && [ ! -L recent/127.0.0.1/0[0-9]-0_1_1.avi ]
   [ -L recent/127.0.0.1/02-0_1_2.avi ] && ls -l recent/127.0.0.1/02-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
   [ -L recent/127.0.0.1/01-0_1_3.avi ] && ls -l recent/127.0.0.1/01-0_1_3.avi | lookup '^.*localmedia/0_1_3[.]avi$'
 
   ( config_payload ; echo 'recent_count=3' ) | tr '\n' '&' | http ui/apply --data-binary '@-'
 
-  http stream/0_1_3.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_3.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ ! -e recent/127.0.0.1/0[0-9]-0_1_1.avi ] && [ ! -L recent/127.0.0.1/0[0-9]-0_1_1.avi ]
   [ -L recent/127.0.0.1/02-0_1_2.avi ] && ls -l recent/127.0.0.1/02-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
   [ -L recent/127.0.0.1/01-0_1_3.avi ] && ls -l recent/127.0.0.1/01-0_1_3.avi | lookup '^.*localmedia/0_1_3[.]avi$'
 
-  http stream/0_1_4.avi | lookup 'HTTP/1.1 200 OK'
+  http stream/0_1$(fid 0_1_4.avi).avi | lookup 'HTTP/1.1 200 OK'
   [ ! -e recent/127.0.0.1/0[0-9]-0_1_1.avi ] && [ ! -L recent/127.0.0.1/0[0-9]-0_1_1.avi ]
   [ -L recent/127.0.0.1/03-0_1_2.avi ] && ls -l recent/127.0.0.1/03-0_1_2.avi | lookup '^.*localmedia/0_1_2[.]avi$'
   [ -L recent/127.0.0.1/02-0_1_3.avi ] && ls -l recent/127.0.0.1/02-0_1_3.avi | lookup '^.*localmedia/0_1_3[.]avi$'
@@ -286,7 +296,7 @@ it_handles_shell_metachars_correctly() {
     xupnpd &
     
     for i in $(seq 1 3); do
-      http "stream/0_1_$i.avi" | lookup 'HTTP/1.1 200 OK'
+      http "stream/0_1$(fid "0${SPECIAL}1_$i.avi").avi" | lookup 'HTTP/1.1 200 OK'
     done
     
     [ ! -e "recent/127.0.0.1/0[0-9]-0${SPECIAL}1_1.avi" ] && [ ! -L "recent/127.0.0.1/0[0-9]-0${SPECIAL}1_1.avi" ] # lookup -F '...' has trouble with backslash

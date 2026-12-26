@@ -47,20 +47,97 @@ function playlist_sort_elements(pls)
     table.sort(pls.elements,function(a,b) return string.lower(a.name)<string.lower(b.name) end)
 end
 
-function playlist_fix_sub_tree(pls)
-    playlist_sort_elements(pls)
-    for i,j in ipairs(pls.elements) do
-        j.objid=pls.objid..'_'..i
+-- Media folders: playlist_data keeps only a reference to the folder ('filesystem' and 'dir'),
+-- list of files is never stored and is read from disk on every access
+
+file_bookmarks={}       -- bookmarks for files from media folders
+
+function playlist_new_filesystem(path)
+    return { ['filesystem']=true, ['name']=string.match(path,'([^/]*)$'), ['dir']=path }
+end
+
+-- Position of the file can change between two requests, so object id is made from the name.
+-- Links in 'Recent' are renumbered on every playback, only their targets are permanent
+function filesystem_get_key(pls,item)
+    local s=item.url or item.name
+
+    if pls.key_by_link and item.link then s=item.link end
+
+    return string.sub(util.md5_string_hash(s),1,16)
+end
+
+function filesystem_scan(pls)
+    local t=m3u.scan(pls.dir)
+
+    if not t then return {} end     -- folder is not available now
+
+    playlist_sort_elements(t)
+
+    for i,j in ipairs(t.elements) do
+        j.key=filesystem_get_key(pls,j)
+        j.objid=pls.objid..'_'..j.key
         j.parent=pls
 
-        if j.elements then
-            playlist_fix_sub_tree(j)
-        else
+        if not j.filesystem then
             j.type=util.getfext(j.url)
 
             if not mime[j.type] then j.type=cfg.default_mime_type end
-        end
 
+            j.bookmark=file_bookmarks[pls.dir..'/'..j.key]
+        end
+    end
+
+    return t.elements
+end
+
+-- any attribute from *.m3u can become a field of the element, but it's always a string
+function playlist_is_filesystem(pls)
+    return pls.filesystem==true
+end
+
+function playlist_is_container(pls)
+    return playlist_is_filesystem(pls) or pls.elements~=nil
+end
+
+-- list of child elements or nil if it's not a container
+function playlist_get_elements(pls)
+    if playlist_is_filesystem(pls) then return filesystem_scan(pls) end
+
+    return pls.elements
+end
+
+function playlist_get_size(pls)
+    if playlist_is_filesystem(pls) then
+        local t=m3u.scan(pls.dir)
+        return t and t.size or 0
+    end
+
+    return pls.size or 0
+end
+
+-- last part of object id for child element: key for content of media folders, position for others
+function playlist_get_element_id(pls,idx,item)
+    if playlist_is_filesystem(pls) then return item.key end
+
+    return idx
+end
+
+function playlist_get_element(pls,id)
+    if playlist_is_filesystem(pls) then
+        for i,j in ipairs(filesystem_scan(pls)) do
+            if j.key==id then return j end
+        end
+        return nil
+    end
+
+    return pls.elements and pls.elements[tonumber(id)]
+end
+
+function playlist_set_bookmark(pls,pos)
+    if pls.parent and playlist_is_filesystem(pls.parent) then
+        file_bookmarks[pls.parent.dir..'/'..pls.key]=pos
+    else
+        pls.bookmark=pos
     end
 end
 
@@ -106,18 +183,19 @@ function reload_playlists()
 
         if type(j)=='table' then
 
-            if string.find(j[1],'%.m3u$') then pls=m3u.parse(j[1]) else pls=m3u.scan(j[1]) end
+            if string.find(j[1],'%.m3u$') then pls=m3u.parse(j[1]) else pls=playlist_new_filesystem(j[1]) end
 
             if pls then
                 if j[2] then pls.name=j[2] end
                 if j[3] then pls.acl=j[3] end
+                if plugins.recent and j[2]==plugins.recent.name then pls.key_by_link=true end
             end
         else
-            if string.find(j,'%.m3u$') then pls=m3u.parse(j) else pls=m3u.scan(j) end
+            if string.find(j,'%.m3u$') then pls=m3u.parse(j) else pls=playlist_new_filesystem(j) end
         end
 
         if pls then
-            if pls.filesystem then
+            if playlist_is_filesystem(pls) then
                 playlist_attach(playlist_data,pls)
             else
                 playlist_attach(pls_folder,pls)
@@ -125,9 +203,7 @@ function reload_playlists()
 
             if cfg.debug>0 then print('playlist \''..pls.name..'\'') end
 
-            if pls.filesystem then
-                playlist_fix_sub_tree(pls)
-            else
+            if not playlist_is_filesystem(pls) then
                 local udpxy=cfg.udpxy_url
 
                 for ii,jj in ipairs(pls.elements) do
@@ -205,8 +281,8 @@ function find_playlist_object(s)
         if not pls then
             if string.find(i,'^%d+$') then pls=playlist_data else return nil end
         else
-            if not pls.elements then return nil end            
-            pls=pls.elements[tonumber(i)]
+            pls=playlist_get_element(pls,i)
+            if not pls then return nil end
         end
     end
     return pls

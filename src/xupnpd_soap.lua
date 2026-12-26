@@ -78,10 +78,10 @@ function playlist_item_to_xml(id,parent_id,pls)
         end
     end
 
-    if pls.elements then
+    if playlist_is_container(pls) then
         return string.format(
             '<container id=\"%s\" childCount=\"%i\" parentID=\"%s\" restricted=\"true\"><dc:title>%s</dc:title><upnp:class>%s</upnp:class></container>',
-            id,pls.size or 0,parent_id,util.xmlencode(pls.name),cfg.upnp_container)
+            id,playlist_get_size(pls),parent_id,util.xmlencode(pls.name),cfg.upnp_container)
     else
         local mtype,extras=playlist_item_type(pls)
 
@@ -185,21 +185,23 @@ function services.cds.Browse(args,ip)
             count=1
             total=1
         else
-            local from=tonumber(args.StartingIndex)
-            local to=from+tonumber(args.RequestedCount)
+            local elements=playlist_get_elements(pls)
 
-            if to==from then to=from+pls.size end
+            if elements then
+                local from=tonumber(args.StartingIndex)
+                local to=from+tonumber(args.RequestedCount)
 
-            if pls.elements then
-                for i,j in ipairs(pls.elements) do
+                if to==from then to=from+#elements end
+
+                for i,j in ipairs(elements) do
                     if i>from and i<=to then
                         if not j.acl or acl_validate(j.acl,ip) then
-                            table.insert(items,playlist_item_to_xml(string.format('%s_%s',objid,i),objid,j))
+                            table.insert(items,playlist_item_to_xml(string.format('%s_%s',objid,playlist_get_element_id(pls,i,j)),objid,j))
                             count=count+1
                         end
                     end
                 end
-                total=pls.size
+                total=#elements
             end
         end
 
@@ -229,10 +231,10 @@ function services.cds.Search(args,ip)
 
     if pls then
         function __search(id,parent_id,p)
-            if p.elements then
+            if playlist_is_container(p) then
                 if not p.virtual and (not p.acl or acl_validate(p.acl,ip)) then
-                    for i,j in pairs(p.elements) do
-                        __search(string.format('%s_%s',id,i),id,j)
+                    for i,j in ipairs(playlist_get_elements(p)) do
+                        __search(string.format('%s_%s',id,playlist_get_element_id(p,i,j)),id,j)
                     end
                 end
             else

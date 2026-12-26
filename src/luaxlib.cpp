@@ -666,6 +666,11 @@ static int lua_m3u_parse(lua_State* L)
 }
 
 
+// reads one folder, subfolders are returned as references (see 'dir') and must be scanned separately
+//
+// t.elements[i].filesystem, t.elements[i].name, t.elements[i].dir - subfolder
+// t.elements[i].name, t.elements[i].path, t.elements[i].url, t.elements[i].length - file
+// t.elements[i].link - symlink target (symlinks to files only)
 static int lua_m3u_scan(lua_State* L)
 {
     const char* path=lua_tostring(L,1);
@@ -723,11 +728,19 @@ static int lua_m3u_scan(lua_State* L)
                     {
                         lua_pushinteger(L,idx++);
 
-                        lua_getglobal(L,"m3u");
-                        lua_getfield(L,-1,"scan");
-                        lua_remove(L,-2);
+                        lua_newtable(L);
+
+                        lua_pushstring(L,"filesystem");
+                        lua_pushboolean(L,1);
+                        lua_rawset(L,-3);
+
+                        lua_pushstring(L,"name");
+                        lua_pushstring(L,de->d_name);
+                        lua_rawset(L,-3);
+
+                        lua_pushstring(L,"dir");
                         lua_pushstring(L,track_url);
-                        lua_call(L,1,1);
+                        lua_rawset(L,-3);
 
                         lua_rawset(L,-3);       // element
                     }
@@ -766,6 +779,15 @@ static int lua_m3u_scan(lua_State* L)
                             {
                                 lua_pushstring(L,"length");
                                 lua_pushinteger(L,len);
+                                lua_rawset(L,-3);
+                            }
+
+                            char link[1024];
+                            ssize_t nlink=readlink(track_url,link,sizeof(link));
+                            if(nlink>0)
+                            {
+                                lua_pushstring(L,"link");
+                                lua_pushlstring(L,link,nlink);
                                 lua_rawset(L,-3);
                             }
 
